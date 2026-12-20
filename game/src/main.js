@@ -5,7 +5,7 @@
 //        4 aircraft · 6 weather systems · 3 modes.
 // Controls: A/D or ←/→ bank · ↑/↓ pitch · W/S throttle · SPACE drop parcel
 //           mouse steer (hold) · P pause · M mute · R restart route
-import { ROUTES_12, AIRCRAFT_4, MODES_3, depthCounts } from './routes-12.js';
+import { ROUTES_12, AIRCRAFT_4, WEATHER_6, MODES_3, depthCounts } from './routes-12.js';
 import { newFlight, stepFlight, autopilotInput, runDemo } from './engine-flight.js';
 import { drawScene, roundRect } from './render-sky.js';
 import { initAudio, setEngine, sfx, toggleMute } from './audio-synth.js';
@@ -76,7 +76,16 @@ function frame(now) {
 }
 
 function backdrop(t) {
-  if (!g) { g = newFlight({ routeIndex: 9, aircraftIndex, seed: 7 }); g.lanterns = 7; g.z = 2600; g.alt = 150; }
+  if (!g) {
+    g = newFlight({ routeIndex: 9, aircraftIndex, seed: 7 });
+    g.lanterns = 8; g.z = 2350; g.alt = 148; g.x = -30; g.score = 1450;
+    g.ringsHit = 4; g.parcelsDone = 2; g.hideHud = true;
+    // a parcel mid-fall toward a glowing pad ahead: the game in one glance
+    const pad = g.world.pads.find((p) => !p.delivered);
+    if (pad) { pad.x = 390; pad.z = g.z + 1100; }
+    g.falling = [{ x: 230, alt: 8, z: g.z + 460, vz: 50, vx: 0 }];
+  }
+  g.hideHud = true; // menu screens: clean scene, no instruments
   drawScene(ctx, g, W, H, t);
 }
 
@@ -86,48 +95,56 @@ function panel(x, y, w, h) {
 }
 
 function drawTitle(t) {
-  backdrop(t);
-  panel(215, 36, 850, 452);
+  backdrop(t); // sunset scene, lantern-lit wing, parcel falling to its pad
+  panel(150, 26, 980, 392);
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd166'; ctx.font = '900 76px system-ui';
-  ctx.fillText('🏮 LENTERA LANGIT', W / 2, 118);
-  ctx.fillStyle = '#fff'; ctx.font = '700 25px system-ui';
-  ctx.fillText('Antar paket lewat cincin udara — tiap paket terkirim', W / 2, 158);
-  ctx.fillText('menyalakan lentera di sayapmu… dan lentera itu BERAT.', W / 2, 190);
-  ctx.fillStyle = '#bfe3f2'; ctx.font = '800 23px system-ui';
-  ctx.fillText(`${counts.routes} rute · ${counts.rings} cincin · ${counts.parcels} paket · ${counts.landmarks} landmark`, W / 2, 230);
-  ctx.fillText(`${counts.aircraft} pesawat · ${counts.weather} cuaca · ${counts.modes} mode`, W / 2, 260);
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 72px system-ui';
+  ctx.fillText('🏮 LENTERA LANGIT', W / 2, 102);
+  // the twist, readable in three seconds
+  ctx.font = '900 46px system-ui';
+  ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(90,50,0,0.9)';
+  ctx.strokeText('SKOR NAIK = PESAWAT MAKIN BERAT', W / 2, 162);
+  ctx.fillStyle = '#ffe9a8';
+  ctx.fillText('SKOR NAIK = PESAWAT MAKIN BERAT', W / 2, 162);
+  ctx.fillStyle = '#fff'; ctx.font = '700 23px system-ui';
+  ctx.fillText('Tiap paket terkirim menyalakan lentera di sayap: skor +250,', W / 2, 200);
+  ctx.fillText('tapi belok melambat dan bensin makin boros. Urutan antar = strategi!', W / 2, 232);
+  ctx.fillStyle = '#bfe3f2'; ctx.font = '800 24px system-ui';
+  ctx.fillText(`${counts.routes} rute · ${counts.rings} cincin · ${counts.parcels} paket · ${counts.landmarks} landmark · ${counts.aircraft} pesawat · ${counts.weather} cuaca · ${counts.modes} mode`, W / 2, 272);
   MODES_3.forEach((m, i) => {
-    const y = 300 + i * 50;
+    const x = 205 + i * 300;
     ctx.fillStyle = mode === m.id ? '#ffd166' : 'rgba(255,255,255,0.14)';
-    roundRect(ctx, 420, y - 32, 440, 46, 12); ctx.fill();
-    ctx.fillStyle = mode === m.id ? '#20303f' : '#fff'; ctx.font = '800 22px system-ui';
-    ctx.fillText(`${i + 1}. ${m.name}`, W / 2, y);
+    roundRect(ctx, x, 292, 282, 48, 12); ctx.fill();
+    ctx.fillStyle = mode === m.id ? '#20303f' : '#fff'; ctx.font = '800 21px system-ui';
+    ctx.fillText(`${i + 1}. ${m.name}`, x + 141, 324);
   });
   ctx.fillStyle = '#fff'; ctx.font = '700 19px system-ui';
-  ctx.fillText(`Pesawat: ◀ ${AIRCRAFT_4[aircraftIndex].name} ▶   (klik untuk ganti)`, W / 2, 442);
+  ctx.fillText(`Pesawat: ◀ ${AIRCRAFT_4[aircraftIndex].name} ▶  (←/→ ganti)`, W / 2, 372);
   ctx.fillStyle = '#ffd166'; ctx.font = '900 22px system-ui';
-  ctx.fillText('ENTER — terbang!  A/D belok · ↑↓ naik-turun · W/S gas · SPASI paket', W / 2, 478);
+  ctx.fillText('ENTER — terbang!  A/D belok · ↑↓ naik-turun · W/S gas · SPASI jatuhkan paket', W / 2, 402);
 }
 
 function drawRoutes(t) {
   backdrop(t);
-  panel(150, 40, 980, 640);
-  ctx.textAlign = 'center'; ctx.fillStyle = '#ffd166'; ctx.font = '900 44px system-ui';
-  ctx.fillText('PETA 12 RUTE POS UDARA', W / 2, 96);
+  panel(120, 30, 1040, 660);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#ffd166'; ctx.font = '900 42px system-ui';
+  ctx.fillText('ATLAS 12 RUTE POS UDARA', W / 2, 84);
+  ctx.fillStyle = '#bfe3f2'; ctx.font = '800 21px system-ui';
+  ctx.fillText(`${counts.routes} rute · ${counts.rings} cincin · ${counts.parcels} paket · ${counts.landmarks} landmark`, W / 2, 116);
   ROUTES_12.forEach((r, i) => {
     const col = i % 3, row = Math.floor(i / 3);
-    const x = 190 + col * 320, y = 130 + row * 128;
+    const x = 152 + col * 336, y = 132 + row * 126;
     ctx.fillStyle = i === routeIndex ? '#ffd166' : 'rgba(255,255,255,0.13)';
-    roundRect(ctx, x, y, 296, 112, 14); ctx.fill();
+    roundRect(ctx, x, y, 312, 112, 14); ctx.fill();
     ctx.fillStyle = i === routeIndex ? '#20303f' : '#fff'; ctx.textAlign = 'left';
-    ctx.font = '800 20px system-ui'; ctx.fillText(`${i + 1}. ${r.name}`, x + 16, y + 32);
-    ctx.font = '600 16px system-ui';
-    ctx.fillText(`${r.from} → ${r.to}`, x + 16, y + 58);
-    ctx.fillText(`⭕ ${r.rings} cincin  📦 ${r.parcels} paket  ${r.time}`, x + 16, y + 84);
+    ctx.font = '800 20px system-ui'; ctx.fillText(`${i + 1}. ${r.name}`, x + 15, y + 30);
+    ctx.font = '600 15px system-ui';
+    ctx.fillText(`${r.from} → ${r.to}`, x + 15, y + 54);
+    ctx.fillText(`⭕ ${r.rings} cincin   📦 ${r.parcels} paket   🏛 4 landmark`, x + 15, y + 78);
+    ctx.fillText(`🌦 ${WEATHER_6[r.weather].name} · ${r.time} · ✈ ${AIRCRAFT_4[i % 4].name.split(' ')[0]}`, x + 15, y + 100);
   });
   ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = '700 20px system-ui';
-  ctx.fillText('Klik rute / ENTER untuk terbang · ESC kembali', W / 2, 662);
+  ctx.fillText('Klik rute / ENTER untuk terbang · ESC kembali', W / 2, 664);
 }
 
 function drawResult(t, win) {
@@ -200,8 +217,8 @@ canvas.addEventListener('pointerdown', (e) => {
     if (y > 548) { if (mode === 'kampanye') screen = 'routes'; else startRoute(0); }
   } else if (screen === 'routes') {
     ROUTES_12.forEach((route, i) => {
-      const cx = 190 + (i % 3) * 320, cy = 130 + Math.floor(i / 3) * 128;
-      if (x > cx && x < cx + 296 && y > cy && y < cy + 112) startRoute(i);
+      const cx = 152 + (i % 3) * 336, cy = 132 + Math.floor(i / 3) * 126;
+      if (x > cx && x < cx + 312 && y > cy && y < cy + 112) startRoute(i);
     });
   } else if (screen === 'flying') mouse = { x, y };
 });
@@ -216,8 +233,8 @@ addEventListener('pointerup', () => { mouse = null; });
 const shot = params.get('shot');
 if (shot) {
   const setups = {
-    cover: () => { aircraftIndex = 2; g = newFlight({ routeIndex: 9, aircraftIndex: 2, seed: 7 }); g.lanterns = 8; g.z = 2350; g.alt = 148; g.x = -30; g.score = 1450; g.ringsHit = 4; g.parcelsDone = 2; screen = 'title'; },
-    flight: () => { g = newFlight({ routeIndex: 0, aircraftIndex: 0, seed: 3 }); g.lanterns = 3; g.z = 1500; g.alt = 132; g.score = 620; g.ringsHit = 2; g.parcelsDone = 1; g.message = 'Terkirim: kopi arabika! Lentera menyala (3) +250'; g.messageT = 9; screen = 'flying'; },
+    cover: () => { aircraftIndex = 2; g = null; screen = 'title'; },
+    flight: () => { g = newFlight({ routeIndex: 0, aircraftIndex: 0, seed: 3 }); g.lanterns = 3; g.z = 1500; g.alt = 132; g.score = 620; g.ringsHit = 2; g.parcelsDone = 1; g.message = 'Terkirim: kopi arabika! Lentera menyala (3) +250'; g.messageT = 9; g.flash = '+1 LENTERA  /  +BEBAN'; g.flashT = 1.2; screen = 'flying'; },
     routes: () => { g = newFlight({ routeIndex: 9, aircraftIndex: 0, seed: 7 }); g.lanterns = 6; g.z = 2600; screen = 'routes'; },
     storm: () => { g = newFlight({ routeIndex: 7, aircraftIndex: 1, seed: 5 }); g.lanterns = 5; g.z = 3100; g.alt = 118; g.bank = 0.45; g.score = 1980; g.ringsHit = 5; g.parcelsDone = 2; g.fuel = 41; screen = 'flying'; },
     win: () => { g = newFlight({ routeIndex: 11, aircraftIndex: 3, seed: 9 }); g.lanterns = 4; g.state = 'landed'; g.score = 2840; g.ringsHit = 8; g.parcelsDone = 4; g.z = g.world.length - 300; g.alt = 6; totalScore = 24180; totalLanterns = 33; screen = 'campaign-win'; },

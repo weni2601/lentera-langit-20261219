@@ -24,7 +24,7 @@ export function buildRoute(routeIndex, seed) {
     pads.push({
       x: (rng() - 0.5) * 420, z: 950 + i * 1400 + rng() * 500,
       type: PARCEL_TYPES_12[Math.floor(rng() * PARCEL_TYPES_12.length)],
-      delivered: false, r: 55,
+      delivered: false, r: 69, // generous pad: readable target, fair drop window
     });
   }
   const landmarks = [];
@@ -49,6 +49,7 @@ export function newFlight({ routeIndex = 0, aircraftIndex = 0, seed = 1, mode = 
     lanterns: 0, score: 0, ringsHit: 0, parcelsDone: 0,
     parcelsAboard: world.pads.length, falling: [],
     time: 0, state: 'flying', message: '', messageT: 0, shake: 0,
+    flash: '', flashT: 0,
   };
 }
 
@@ -100,6 +101,7 @@ export function stepFlight(g, input, dt) {
       if (pad) {
         pad.delivered = true; g.parcelsDone++; g.lanterns++;
         g.score += 250; say(g, `Terkirim: ${pad.type}! Lentera menyala (${g.lanterns}) +250`);
+        g.flash = '+1 LENTERA  /  +BEBAN'; g.flashT = 1.7;
       } else say(g, 'Paket meleset dari sasaran');
     }
   }
@@ -123,8 +125,32 @@ export function stepFlight(g, input, dt) {
     else { g.state = 'missed'; say(g, 'Landasan terlewat — putar balik besok'); }
   }
   if (g.messageT > 0) g.messageT -= dt;
+  if (g.flashT > 0) g.flashT -= dt;
   if (g.shake > 0) g.shake = Math.max(0, g.shake - dt * 2);
   return g;
+}
+
+// Where a parcel dropped right now will land: same momentum + wind drift
+// the falling-parcel step applies, solved in closed form for the reticle.
+export function dropPrediction(g) {
+  const fallTime = Math.max(0, g.alt) / 34;
+  const vx = Math.sin(g.heading) * g.speed + g.world.weather.wind * 22;
+  return {
+    x: g.x + vx * fallTime,
+    z: g.z + g.speed * 0.82 * fallTime,
+    fallTime,
+  };
+}
+
+// The twist in numbers, for the HUD: lanterns are score and weight at once.
+export function lanternStats(g) {
+  const weight = 1 + g.lanterns * 0.045;
+  return {
+    lanterns: g.lanterns,
+    scoreBonus: g.lanterns * 250,
+    turnPenaltyPct: Math.round((1 - 1 / weight) * 100),
+    fuelPenaltyPct: Math.round((weight - 1) * 100),
+  };
 }
 
 function say(g, text) { g.message = text; g.messageT = 2.6; }
@@ -139,9 +165,13 @@ export function autopilotInput(g) {
   let tx = 0, talt = 110;
   const landing = !nextRing && g.z > g.world.length - 1600;
   if (landing) { tx = 0; talt = Math.max(4, 110 * (g.world.length - g.z) / 1600); }
-  else if (nextPad && g.parcelsAboard > 0 && (!nextRing || nextPad.z < nextRing.z + 500)) { tx = nextPad.x; talt = 95; }
+  else if (nextPad && g.parcelsAboard > 0 && (!nextRing || nextPad.z < nextRing.z + 350)) {
+    // steer to the release point, not the pad: momentum + wind carry it home
+    const fallTime = 88 / 34;
+    tx = nextPad.x - g.world.weather.wind * 22 * fallTime; talt = 88;
+  }
   else if (nextRing) { tx = nextRing.x; talt = nextRing.alt; }
-  const tz = landing ? g.world.length : nextPad && g.parcelsAboard > 0 && (!nextRing || nextPad.z < nextRing.z + 500) ? nextPad.z : nextRing ? nextRing.z : g.world.length;
+  const tz = landing ? g.world.length : nextPad && g.parcelsAboard > 0 && (!nextRing || nextPad.z < nextRing.z + 350) ? nextPad.z : nextRing ? nextRing.z : g.world.length;
   const desiredHeading = Math.atan2(tx - g.x, Math.max(120, tz - g.z));
   let headingErr = desiredHeading - g.heading;
   while (headingErr > Math.PI) headingErr -= Math.PI * 2;
@@ -150,10 +180,10 @@ export function autopilotInput(g) {
   input.pitch = clamp((talt - g.alt) / 55, -1, 1);
   const wantThrottle = landing ? 0.28 : 0.72;
   input.throttle = clamp((wantThrottle - g.throttle) * 3, -1, 1);
-  if (nextPad && g.parcelsAboard > 0) {
-    const fallTime = g.alt / 34;
-    const landZ = g.z + g.speed * 0.82 * fallTime;
-    if (landZ >= nextPad.z - 18 && landZ <= nextPad.z + 30 && Math.abs(g.x - nextPad.x) < 48) input.drop = true;
+  if (nextPad && g.parcelsAboard > 0 && g.falling.length === 0) {
+    const pred = dropPrediction(g);
+    const err = Math.hypot(pred.x - nextPad.x, pred.z - nextPad.z);
+    if (err <= nextPad.r * 0.72) input.drop = true;
   }
   return input;
 }
